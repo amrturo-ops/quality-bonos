@@ -1,5 +1,5 @@
 // Quality+ Training · Control de bonos
-// Paso 2: inicio de sesión · Paso 3: clientes y bonos · Paso 4: registrar y anular sesiones
+// Paso 2: inicio de sesión · Paso 3: clientes y bonos · Paso 4: registrar y anular sesiones · Paso 5: Google Calendar
 'use strict';
 
 // ---------- Ajustes del gimnasio ----------
@@ -57,6 +57,11 @@ function sinAcentos(texto) {
 /** "maría  josé" → "María José" */
 function capitalizar(texto) {
   return texto.trim().replace(/\s+/g, ' ').toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_, sep, letra) => sep + letra.toUpperCase());
+}
+
+/** Sustituye el contenido principal, ignorando los elementos vacíos (null). */
+function pintarContenido(...hijos) {
+  $('contenido').replaceChildren(...hijos.filter((x) => x != null && x !== false));
 }
 
 function mostrarError(elemento, mensaje) {
@@ -203,20 +208,23 @@ db.auth.onAuthStateChange((evento) => {
 // =====================================================================
 
 function rutaActual() {
+  if (location.hash === '#/incidencias') return { vista: 'incidencias' };
   const m = location.hash.match(/^#\/cliente\/(\d+)$/);
   return m ? { vista: 'cliente', id: Number(m[1]) } : { vista: 'clientes' };
 }
+const TITULOS = { clientes: 'Clientes', cliente: 'Ficha del cliente', incidencias: 'Incidencias de Calendar' };
 
 async function pintar() {
   if ($('pantalla-app').hidden) return;
   const ruta = rutaActual();
   $('menu').hidden = true;
-  $('boton-atras').hidden = ruta.vista !== 'cliente';
-  $('titulo-barra').textContent = ruta.vista === 'cliente' ? 'Ficha del cliente' : 'Clientes';
+  $('boton-atras').hidden = ruta.vista === 'clientes';
+  $('titulo-barra').textContent = TITULOS[ruta.vista];
   const contenido = $('contenido');
   contenido.replaceChildren(h('p', { class: 'suave cargando' }, 'Cargando…'));
   try {
     if (ruta.vista === 'cliente') await pintarFichaCliente(ruta.id);
+    else if (ruta.vista === 'incidencias') await pintarIncidencias();
     else await pintarListaClientes();
   } catch (error) {
     contenido.replaceChildren(h('div', { class: 'tarjeta' },
@@ -233,12 +241,14 @@ $('boton-atras').addEventListener('click', () => { location.hash = '#/'; });
 // =====================================================================
 
 async function pintarListaClientes() {
-  const [clientes, bonos] = await Promise.all([
+  const [clientes, bonos, pendientes] = await Promise.all([
     db.from('clientes').select('id, nombre, apellidos, activo').order('apellidos').order('nombre'),
     db.from('resumen_bonos').select('cliente_id, sesiones_restantes').eq('estado', 'Activo'),
+    db.from('incidencias').select('id', { count: 'exact', head: true }).eq('resuelta', false),
   ]);
   if (clientes.error) throw clientes.error;
   if (bonos.error) throw bonos.error;
+  const numIncidencias = pendientes.error ? 0 : (pendientes.count || 0); // si falla, no bloquea la lista
 
   const restantes = new Map();
   bonos.data.forEach((b) => restantes.set(b.cliente_id, (restantes.get(b.cliente_id) || 0) + b.sesiones_restantes));
@@ -250,7 +260,9 @@ async function pintarListaClientes() {
     oninput: () => rellenarLista(lista, buscador.value),
   });
 
-  $('contenido').replaceChildren(
+  pintarContenido(
+    numIncidencias ? h('button', { class: 'banda-incidencias', id: 'aviso-incidencias', onclick: () => { location.hash = '#/incidencias'; } },
+      `⚠ ${numIncidencias} ${numIncidencias === 1 ? 'cita de Calendar no se ha podido descontar' : 'citas de Calendar no se han podido descontar'}. Revisar →`) : null,
     h('div', { class: 'cabecera-lista' }, buscador,
       h('button', { class: 'boton', id: 'boton-nuevo-cliente', onclick: () => abrirDialogoCliente(null) }, '+ Nuevo cliente')),
     lista,
@@ -302,7 +314,7 @@ async function pintarFichaCliente(id) {
   if (bonos.error) throw bonos.error;
   const c = cliente.data;
   if (!c) {
-    return $('contenido').replaceChildren(h('div', { class: 'tarjeta' },
+    return pintarContenido(h('div', { class: 'tarjeta' },
       h('p', null, 'Este cliente no existe.'),
       h('button', { class: 'boton secundario', onclick: () => { location.hash = '#/'; } }, 'Volver a la lista')));
   }
@@ -312,7 +324,7 @@ async function pintarFichaCliente(id) {
   let usos = [];
   if (idsBonos.length) {
     const r = await db.from('usos')
-      .select('id, bono_id, usado_en, registrado_por, anulado, anulado_en, anulado_por, motivo_anulacion')
+      .select('id, bono_id, usado_en, registrado_por, anulado, anulado_en, anulado_por, motivo_anulacion, origen, cita_clave')
       .in('bono_id', idsBonos).order('usado_en', { ascending: false }).limit(100);
     if (r.error) throw r.error;
     usos = r.data;
@@ -322,12 +334,14 @@ async function pintarFichaCliente(id) {
   const restantes = activos.reduce((s, b) => s + b.sesiones_restantes, 0);
   estado.clienteActual = { ...c, restantes, bonos: bonos.data, usos };
 
-  $('contenido').replaceChildren(
+  pintarContenido(
     h('div', { class: 'tarjeta ficha' },
       h('div', { class: 'ficha-cabecera' },
         h('div', null,
           h('h2', { id: 'ficha-nombre' }, nombreCompleto(c)),
-          h('p', { class: 'suave' }, c.activo ? 'Cliente activo' : 'Dado de baja')),
+          h('p', { class: 'suave' }, c.activo ? 'Cliente activo' : 'Dado de baja'),
+          h('p', { class: 'codigo-cliente' }, 'Código para Calendar: ', h('b', { id: 'ficha-codigo' }, `C${c.id}`),
+            h('button', { class: 'boton-copiar', 'aria-label': 'Copiar título de cita', onclick: () => copiarTitulo(c) }, 'Copiar título'))),
         h('button', { class: 'boton secundario pequeño', onclick: () => abrirDialogoCliente(c) }, 'Editar')),
       h('div', { class: 'kpis' },
         h('div', { class: `kpi${restantes === 1 ? ' kpi-rojo' : ''}` }, h('b', { id: 'ficha-restantes' }, String(restantes)), h('span', null, restantes === 1 ? 'sesión restante' : 'sesiones restantes')),
@@ -368,7 +382,10 @@ function horaDe(iso) { return new Intl.DateTimeFormat('es-ES', { timeZone: ZONA,
 
 function filaUso(u, bonos) {
   const bono = bonos.find((b) => b.bono_id === u.bono_id);
-  const detalle = `${bono ? bono.tipo : 'Bono'} · ${nombreEntrenador(u.registrado_por)}`;
+  const origen = u.origen === 'cita' ? 'Cita de Calendar'
+    : u.origen === 'cancelacion_tardia' ? 'Cancelación tardía (Calendar)'
+    : `${nombreEntrenador(u.registrado_por)}${u.cita_clave ? ' · enlazada a su cita' : ''}`;
+  const detalle = `${bono ? bono.tipo : 'Bono'} · ${origen}`;
   if (u.anulado) {
     return h('div', { class: 'fila-uso anulada', 'data-uso': u.id },
       h('div', { class: 'fila-texto' },
@@ -381,6 +398,81 @@ function filaUso(u, bonos) {
     h('div', { class: 'fila-texto' }, h('b', null, fechaHora(u.usado_en)), h('small', null, detalle)),
     h('button', { class: 'boton secundario pequeño', onclick: () => abrirDialogoAnular(u) }, 'Anular'));
 }
+
+/** Copia el título que hay que poner a la cita en Google Calendar. */
+async function copiarTitulo(c) {
+  const titulo = `IND - C${c.id} ${nombreCompleto(c)}`;
+  try {
+    await navigator.clipboard.writeText(titulo);
+    avisar(`Copiado: ${titulo}`);
+  } catch {
+    avisar(`Título para la cita: ${titulo}`);
+  }
+}
+
+// =====================================================================
+// Incidencias de Calendar
+// =====================================================================
+
+async function pintarIncidencias() {
+  const [pendientes, resueltas] = await Promise.all([
+    db.from('incidencias').select('*').eq('resuelta', false).order('cita_inicio', { ascending: false }),
+    db.from('incidencias').select('*').eq('resuelta', true).order('resuelta_en', { ascending: false }).limit(20),
+  ]);
+  if (pendientes.error) throw pendientes.error;
+  if (resueltas.error) throw resueltas.error;
+
+  pintarContenido(
+    h('div', { class: 'tarjeta' },
+      h('p', { class: 'pequeño' }, 'Citas de Google Calendar que el sistema no ha podido descontar. Para resolverlas: abre la ficha del cliente, registra la sesión a mano si corresponde y después marca la incidencia como resuelta.'),
+      h('p', { class: 'suave pequeño' }, 'Corregir el título de una cita que ya está aquí no hace que se descuente: hay que registrarla a mano.')),
+    h('p', { class: 'grupo' }, `PENDIENTES (${pendientes.data.length})`),
+    pendientes.data.length
+      ? h('div', { class: 'lista', id: 'lista-incidencias' }, pendientes.data.map(filaIncidencia))
+      : h('div', { class: 'vacio' }, '✓ No hay incidencias pendientes.'),
+    resueltas.data.length ? h('p', { class: 'grupo' }, 'RESUELTAS RECIENTEMENTE') : null,
+    resueltas.data.length ? h('div', { class: 'lista' }, resueltas.data.map(filaIncidencia)) : null,
+  );
+}
+
+function filaIncidencia(i) {
+  return h('div', { class: `fila-uso${i.resuelta ? ' anulada' : ''}`, 'data-incidencia': i.id },
+    h('div', { class: 'fila-texto' },
+      h('b', null, i.titulo || '(sin título)'),
+      h('small', null, `Cita del ${fechaHora(i.cita_inicio)}`),
+      h('small', { class: i.resuelta ? '' : 'texto-naranja' }, i.motivo),
+      i.resuelta ? h('small', { class: 'motivo' }, `Resuelta por ${nombreEntrenador(i.resuelta_por)} el ${fechaHora(i.resuelta_en)}${i.nota ? `: «${i.nota}»` : ''}`) : null),
+    i.resuelta ? null : h('button', { class: 'boton secundario pequeño', onclick: () => abrirDialogoResolver(i) }, 'Resuelta'));
+}
+
+let incidenciaResolviendo = null;
+function abrirDialogoResolver(i) {
+  incidenciaResolviendo = i;
+  $('form-resolver').reset();
+  $('resolver-texto').textContent = `${i.titulo} · ${fechaHora(i.cita_inicio)}`;
+  mostrarError($('resolver-error'), '');
+  $('dialogo-resolver').showModal();
+}
+
+$('form-resolver').addEventListener('submit', async (evento) => {
+  evento.preventDefault();
+  const boton = $('resolver-confirmar');
+  if (boton.disabled) return;
+  boton.disabled = true;
+  try {
+    const { error } = await db.rpc('resolver_incidencia', { p_id: incidenciaResolviendo.id, p_nota: $('resolver-nota').value });
+    if (error) throw error;
+    $('dialogo-resolver').close();
+    avisar('Incidencia resuelta.');
+    await pintar();
+  } catch (error) {
+    mostrarError($('resolver-error'), mensajeDeError(error));
+  } finally {
+    boton.disabled = false;
+  }
+});
+
+$('boton-incidencias').addEventListener('click', () => { $('menu').hidden = true; location.hash = '#/incidencias'; });
 
 // =====================================================================
 // Registrar y anular sesiones
