@@ -7,6 +7,9 @@
  *   · Cita borrada con 24 h o más de antelación          → no descuenta
  * Lo que no pueda descontar aparece en la app, en «Incidencias de Calendar».
  *
+ * Además, publicado como «Aplicación web», permite a la app reservar, ver y cancelar citas
+ * (ver la sección RESERVAS DESDE LA APP).
+ *
  * Requisitos (ver instrucciones):
  *   1. Servicio avanzado «Google Calendar API» activado (Servicios → +).
  *   2. Propiedades del script: SUPABASE_URL, SUPABASE_KEY, CALENDARIO_ID, CUENTA_EMAIL, CUENTA_PASSWORD.
@@ -20,6 +23,9 @@ const CONFIG = {
   PREFIJO: 'IND',                 // solo cuentan las citas cuyo título empieza así
   DIAS_A_REVISAR: 3,              // margen hacia atrás, por si alguna revisión falla
   MINUTOS_ENTRE_REVISIONES: 10,
+  ZONA: 'Europe/Madrid',
+  DIAS_PROXIMAS_CITAS: 60,        // cuántos días hacia delante muestra la app
+  MAX_REPETICIONES: 12,           // máximo de semanas al reservar una cita semanal
 };
 // =========================================================
 
@@ -181,4 +187,133 @@ function llamarRpc_(a, token, funcion, parametros) {
     throw new Error('Error de la app al registrar una cita (' + r.getResponseCode() + '): ' + r.getContentText());
   }
   return JSON.parse(r.getContentText());
+}
+
+// ===================== RESERVAS DESDE LA APP =====================
+// La app envía { accion, token, ... }. El token es el de la sesión del entrenador en la app:
+// se comprueba con Supabase en cada petición, así que solo entrenadores activos pueden reservar.
+
+function doPost(e) {
+  let respuesta;
+  try {
+    const datos = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const ajustes = leerAjustes_();
+    const entrenador = comprobarEntrenador_(ajustes, datos.token);
+    const acciones = { listar: listarCitas_, reservar: reservarCitas_, cancelar: cancelarCita_ };
+    if (!acciones[datos.accion]) throw new ErrorUsuario_('Acción no válida.');
+    respuesta = Object.assign({ ok: true }, acciones[datos.accion](ajustes, datos, entrenador));
+  } catch (error) {
+    if (!(error instanceof ErrorUsuario_)) console.error(error);
+    respuesta = { ok: false, error: error instanceof ErrorUsuario_ ? error.message
+      : 'No se ha podido completar en Google Calendar. Inténtalo de nuevo y, si se repite, avisa a quien gestiona la app.' };
+  }
+  return ContentService.createTextOutput(JSON.stringify(respuesta)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function doGet() {
+  return ContentService.createTextOutput(JSON.stringify({ ok: true, servicio: 'Quality+ Calendar' }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+/** Error con un mensaje pensado para mostrarse tal cual al entrenador. */
+function ErrorUsuario_(mensaje) { this.message = mensaje; }
+ErrorUsuario_.prototype = Object.create(Error.prototype);
+
+/** Verifica el token con Supabase y que la cuenta es un entrenador activo. Devuelve su nombre. */
+function comprobarEntrenador_(a, token) {
+  if (!token) throw new ErrorUsuario_('Tu sesión ha caducado. Vuelve a entrar en la app.');
+  const cabeceras = { apikey: a.SUPABASE_KEY, Authorization: 'Bearer ' + token };
+  const usuario = UrlFetchApp.fetch(a.SUPABASE_URL + '/auth/v1/user', { method: 'get', headers: cabeceras, muteHttpExceptions: true });
+  if (usuario.getResponseCode() !== 200) throw new ErrorUsuario_('Tu sesión ha caducado. Vuelve a entrar en la app.');
+  const id = JSON.parse(usuario.getContentText()).id;
+  const yo = UrlFetchApp.fetch(a.SUPABASE_URL + '/rest/v1/entrenadores?select=nombre,activo&id=eq.' + encodeURIComponent(id), {
+    method: 'get', headers: cabeceras, muteHttpExceptions: true,
+  });
+  if (yo.getResponseCode() !== 200) throw new Error('Supabase respondió ' + yo.getResponseCode());
+  const filas = JSON.parse(yo.getContentText() || '[]');
+  if (!filas.length || !filas[0].activo) throw new ErrorUsuario_('Tu cuenta no tiene permiso para reservar citas.');
+  return { nombre: filas[0].nombre, token: token };
+}
+
+/** Lee un cliente con el token del entrenador (respeta las reglas de seguridad de la app). */
+function leerCliente_(a, entrenador, clienteId) {
+  if (!Number.isInteger(clienteId) || clienteId < 1) throw new ErrorUsuario_('Cliente no válido.');
+  const r = UrlFetchApp.fetch(a.SUPABASE_URL + '/rest/v1/clientes?select=id,nombre,apellidos,activo&id=eq.' + clienteId, {
+    method: 'get', headers: { apikey: a.SUPABASE_KEY, Authorization: 'Bearer ' + entrenador.token }, muteHttpExceptions: true,
+  });
+  const filas = r.getResponseCode() === 200 ? JSON.parse(r.getContentText()) : [];
+  if (!filas.length) throw new ErrorUsuario_('Este cliente no existe.');
+  return filas[0];
+}
+
+function tituloCita_(c) { return CONFIG.PREFIJO + ' - C' + c.id + ' ' + c.nombre + ' ' + c.apellidos; }
+
+/** Próximas citas (y las de hoy) de un cliente. */
+function listarCitas_(a, datos) {
+  const clienteId = Number(datos.cliente_id);
+  const ahora = new Date();
+  const desde = new Date(ahora.getTime() - 12 * 3600000);
+  const hasta = new Date(ahora.getTime() + CONFIG.DIAS_PROXIMAS_CITAS * 86400000);
+  const r = Calendar.Events.list(a.CALENDARIO_ID, {
+    timeMin: desde.toISOString(), timeMax: hasta.toISOString(), singleEvents: true, orderBy: 'startTime',
+    q: 'C' + clienteId, maxResults: 250,
+  });
+  const citas = (r.items || [])
+    .filter((ev) => ev.status !== 'cancelled' && ev.start && ev.start.dateTime)
+    .filter((ev) => String(ev.summary || '').trim().toUpperCase().startsWith(CONFIG.PREFIJO)
+      && extraerCodigoCliente_(String(ev.summary).trim()) === clienteId)
+    .filter((ev) => new Date(ev.end.dateTime) > ahora)
+    .map((ev) => ({ id: ev.id, inicio: ev.start.dateTime, fin: ev.end.dateTime, titulo: ev.summary }));
+  return { citas: citas };
+}
+
+/** Crea una cita, o una por semana si se pide repetir. */
+function reservarCitas_(a, datos, entrenador) {
+  const cliente = leerCliente_(a, entrenador, Number(datos.cliente_id));
+  if (!cliente.activo) throw new ErrorUsuario_('Este cliente está dado de baja.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datos.fecha || '') || !/^\d{2}:\d{2}$/.test(datos.hora || '')) {
+    throw new ErrorUsuario_('Fecha u hora no válidas.');
+  }
+  const duracion = Number(datos.duracion);
+  if (!Number.isInteger(duracion) || duracion < 15 || duracion > 240) throw new ErrorUsuario_('La duración debe estar entre 15 y 240 minutos.');
+  const repeticiones = Number(datos.repeticiones || 1);
+  if (!Number.isInteger(repeticiones) || repeticiones < 1 || repeticiones > CONFIG.MAX_REPETICIONES) {
+    throw new ErrorUsuario_('Se pueden reservar entre 1 y ' + CONFIG.MAX_REPETICIONES + ' semanas.');
+  }
+  const primera = Utilities.parseDate(datos.fecha + ' ' + datos.hora, CONFIG.ZONA, 'yyyy-MM-dd HH:mm');
+  if (primera.getTime() < Date.now() - 5 * 60000) throw new ErrorUsuario_('No se pueden reservar citas en el pasado.');
+
+  const titulo = tituloCita_(cliente);
+  const creadas = [];
+  for (let i = 0; i < repeticiones; i++) {
+    // Se suma la semana en hora de Madrid, para que el cambio de hora no la desplace.
+    const dia = Utilities.formatDate(new Date(primera.getTime() + i * 7 * 86400000 + 12 * 3600000), CONFIG.ZONA, 'yyyy-MM-dd');
+    const inicio = Utilities.parseDate(dia + ' ' + datos.hora, CONFIG.ZONA, 'yyyy-MM-dd HH:mm');
+    const fin = new Date(inicio.getTime() + duracion * 60000);
+    const ev = Calendar.Events.insert({
+      summary: titulo,
+      description: 'Reservada desde la app por ' + entrenador.nombre + '.',
+      start: { dateTime: inicio.toISOString(), timeZone: CONFIG.ZONA },
+      end: { dateTime: fin.toISOString(), timeZone: CONFIG.ZONA },
+    }, a.CALENDARIO_ID);
+    creadas.push({ id: ev.id, inicio: inicio.toISOString(), fin: fin.toISOString(), titulo: titulo });
+  }
+  return { creadas: creadas };
+}
+
+/** Borra una cita del calendario. La regla de las 24 h la aplica la revisión automática. */
+function cancelarCita_(a, datos) {
+  if (!datos.cita_id) throw new ErrorUsuario_('Cita no válida.');
+  let ev;
+  try { ev = Calendar.Events.get(a.CALENDARIO_ID, datos.cita_id); }
+  catch (e) { throw new ErrorUsuario_('Esta cita ya no existe en el calendario.'); }
+  if (ev.status === 'cancelled') throw new ErrorUsuario_('Esta cita ya estaba cancelada.');
+  if (!String(ev.summary || '').trim().toUpperCase().startsWith(CONFIG.PREFIJO)) {
+    throw new ErrorUsuario_('Solo se pueden cancelar desde la app las citas de entrenamiento individual.');
+  }
+  if (ev.end && ev.end.dateTime && new Date(ev.end.dateTime) <= new Date()) {
+    throw new ErrorUsuario_('Esta cita ya ha terminado; no se puede cancelar.');
+  }
+  Calendar.Events.remove(a.CALENDARIO_ID, datos.cita_id);
+  return { cancelada: datos.cita_id };
 }

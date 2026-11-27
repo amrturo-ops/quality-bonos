@@ -1,5 +1,5 @@
 // Quality+ Training · Control de bonos
-// Paso 2: inicio de sesión · Paso 3: clientes y bonos · Paso 4: registrar y anular sesiones · Paso 5: Google Calendar
+// Paso 2: inicio de sesión · Paso 3: clientes y bonos · Paso 4: registrar y anular sesiones · Paso 5: Google Calendar · Paso 6: reservas
 'use strict';
 
 // ---------- Ajustes del gimnasio ----------
@@ -7,7 +7,9 @@ const BONOS_RAPIDOS = [4, 8, 12];   // botones rápidos al crear un bono
 const DIAS_CADUCIDAD = 45;          // los bonos caducan 45 días después de la compra
 const ZONA = 'Europe/Madrid';
 
-const { SUPABASE_URL, SUPABASE_KEY } = window.QUALITY_CONFIG;
+const { SUPABASE_URL, SUPABASE_KEY, SCRIPT_URL } = window.QUALITY_CONFIG;
+const DURACIONES = [30, 45, 60, 90];      // minutos; 60 por defecto
+const HORAS_CANCELACION_TARDIA = 24;
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const $ = (id) => document.getElementById(id);
@@ -347,12 +349,17 @@ async function pintarFichaCliente(id) {
         h('div', { class: `kpi${restantes === 1 ? ' kpi-rojo' : ''}` }, h('b', { id: 'ficha-restantes' }, String(restantes)), h('span', null, restantes === 1 ? 'sesión restante' : 'sesiones restantes')),
         h('div', { class: 'kpi' }, h('b', null, String(activos.length)), h('span', null, activos.length === 1 ? 'bono activo' : 'bonos activos'))),
       avisoFicha(c, restantes),
+      c.activo && SCRIPT_URL
+        ? h('button', { class: 'boton grande', id: 'boton-reservar', onclick: abrirDialogoReservar }, '📅 Reservar cita')
+        : null,
       c.activo && restantes > 0
-        ? h('button', { class: 'boton grande', id: 'boton-registrar', onclick: abrirDialogoRegistrar }, '✓ Registrar sesión')
+        ? h('button', { class: `boton${SCRIPT_URL ? ' secundario' : ' grande'}`, id: 'boton-registrar', onclick: abrirDialogoRegistrar }, '✓ Registrar sesión')
         : null,
       c.activo
         ? h('button', { class: `boton${restantes > 0 ? ' secundario' : ''}`, id: 'boton-nuevo-bono', onclick: () => abrirDialogoBono(c) }, '+ Nuevo bono')
         : null),
+    SCRIPT_URL ? h('p', { class: 'grupo' }, 'PRÓXIMAS CITAS') : null,
+    SCRIPT_URL ? h('div', { id: 'proximas-citas' }, h('p', { class: 'suave cargando' }, 'Cargando citas…')) : null,
     h('p', { class: 'grupo' }, 'BONOS'),
     bonos.data.length
       ? h('div', { class: 'lista-bonos' }, bonos.data.map(tarjetaBono))
@@ -362,6 +369,7 @@ async function pintarFichaCliente(id) {
       ? h('div', { class: 'lista', id: 'historial' }, usos.map((u) => filaUso(u, bonos.data)))
       : h('div', { class: 'vacio' }, 'Todavía no hay sesiones registradas.'),
   );
+  if (SCRIPT_URL) cargarProximasCitas(c.id);
 }
 
 function avisoFicha(c, restantes) {
@@ -409,6 +417,180 @@ async function copiarTitulo(c) {
     avisar(`Título para la cita: ${titulo}`);
   }
 }
+
+// =====================================================================
+// Citas en Google Calendar (a través del script de Google)
+// =====================================================================
+
+/** Llama al script de Google con el token de la sesión; el script comprueba que es un entrenador activo. */
+async function llamarScript(accion, datos) {
+  const { data: { session } } = await db.auth.getSession();
+  if (!session) throw new Error('jwt expired');
+  let respuesta;
+  try {
+    const r = await fetch(SCRIPT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // evita la comprobación previa que Google no admite
+      body: JSON.stringify({ accion, token: session.access_token, ...datos }),
+    });
+    respuesta = await r.json();
+  } catch (error) {
+    if (!navigator.onLine) throw new Error('failed to fetch');
+    throw { code: 'P0001', message: 'No se ha podido contactar con Google Calendar. Inténtalo de nuevo en un momento.' };
+  }
+  if (!respuesta.ok) throw { code: 'P0001', message: respuesta.error };
+  return respuesta;
+}
+
+async function cargarProximasCitas(clienteId) {
+  const caja = $('proximas-citas');
+  try {
+    const { citas } = await llamarScript('listar', { cliente_id: clienteId });
+    if (estado.clienteActual?.id !== clienteId || !caja.isConnected) return; // se cambió de pantalla
+    estado.clienteActual.citas = citas;
+    caja.replaceChildren(citas.length
+      ? h('div', { class: 'lista', id: 'lista-citas' }, citas.map(filaCita))
+      : h('div', { class: 'vacio' }, 'No tiene citas reservadas.'));
+    actualizarAvisoReservas();
+  } catch (error) {
+    if (caja.isConnected) {
+      caja.replaceChildren(h('div', { class: 'vacio' }, h('p', { class: 'error' }, mensajeDeError(error)),
+        h('button', { class: 'boton secundario pequeño', onclick: () => cargarProximasCitas(clienteId) }, 'Reintentar')));
+    }
+  }
+}
+
+function horasHasta(iso) { return (new Date(iso) - Date.now()) / 3600000; }
+
+function filaCita(cita) {
+  const enCurso = new Date(cita.inicio) <= new Date();
+  return h('div', { class: 'fila-uso', 'data-cita': cita.id },
+    h('div', { class: 'fila-texto' },
+      h('b', null, fechaHora(cita.inicio)),
+      h('small', null, enCurso ? 'En curso' : `Hasta las ${horaDe(cita.fin)}`)),
+    enCurso ? null : h('button', { class: 'boton secundario pequeño', onclick: () => abrirDialogoCancelarCita(cita) }, 'Cancelar'));
+}
+
+// ---- Reservar ----
+let duracionElegida = 60;
+
+function abrirDialogoReservar() {
+  const c = estado.clienteActual;
+  $('form-reservar').reset();
+  $('reservar-cliente').textContent = `Para ${nombreCompleto(c)} · en el calendario compartido`;
+  $('reservar-fecha').min = hoy();
+  $('reservar-fecha').value = hoy();
+  const ahora = new Date(new Date().toLocaleString('en-US', { timeZone: ZONA }));
+  const siguiente = Math.min(ahora.getHours() + 1, 23);
+  $('reservar-hora').value = `${String(siguiente).padStart(2, '0')}:00`;
+  duracionElegida = 60;
+  $('reservar-duraciones').replaceChildren(...DURACIONES.map((m) =>
+    h('button', { type: 'button', class: `chip${m === duracionElegida ? ' elegido' : ''}`, 'data-min': m, onclick: () => elegirDuracion(m) }, `${m} min`)));
+  $('reservar-semanas').replaceChildren(...Array.from({ length: 11 }, (_, i) => h('option', { value: i + 2 }, `${i + 2} semanas`)));
+  $('reservar-semanas').value = '4';
+  $('reservar-semanas-fila').hidden = true;
+  mostrarError($('reservar-error'), '');
+  actualizarResumenReserva();
+  $('dialogo-reservar').showModal();
+}
+
+function elegirDuracion(m) {
+  duracionElegida = m;
+  document.querySelectorAll('#reservar-duraciones .chip').forEach((ch) => ch.classList.toggle('elegido', Number(ch.dataset.min) === m));
+  actualizarResumenReserva();
+}
+
+function repeticionesElegidas() { return $('reservar-repetir').checked ? Number($('reservar-semanas').value) : 1; }
+
+function actualizarResumenReserva() {
+  const fecha = $('reservar-fecha').value, hora = $('reservar-hora').value, n = repeticionesElegidas();
+  $('reservar-semanas-fila').hidden = !$('reservar-repetir').checked;
+  if (!fecha || !hora) { $('reservar-resumen').textContent = ''; return; }
+  const dia = new Intl.DateTimeFormat('es-ES', { weekday: 'long', timeZone: 'UTC' }).format(new Date(fecha + 'T12:00:00Z'));
+  $('reservar-resumen').textContent = n === 1
+    ? `${dia[0].toUpperCase() + dia.slice(1)} ${fechaCorta(fecha)} a las ${hora}, ${duracionElegida} min.`
+    : `Cada ${dia} a las ${hora}, ${duracionElegida} min, durante ${n} semanas (del ${fechaCorta(fecha)} al ${fechaCorta(sumarDias(fecha, 7 * (n - 1)))}).`;
+  actualizarAvisoReservas();
+}
+
+/** Avisa si el cliente reserva más citas de las sesiones que le quedan. */
+function actualizarAvisoReservas() {
+  const c = estado.clienteActual;
+  if (!c || !$('dialogo-reservar').open) return;
+  const reservadas = (c.citas || []).length;
+  const libres = c.restantes - reservadas;
+  const n = repeticionesElegidas();
+  const sinSesion = n - Math.max(libres, 0);
+  const cuales = sinSesion === n
+    ? (n === 1 ? 'Esta cita no tendrá' : `Estas ${n} citas no tendrán`)
+    : (sinSesion === 1 ? '1 de estas citas no tendrá' : `${sinSesion} de estas citas no tendrán`);
+  mostrarError($('reservar-aviso'), sinSesion > 0
+    ? `Le quedan ${c.restantes} ${c.restantes === 1 ? 'sesión' : 'sesiones'} y ya tiene ${reservadas} ${reservadas === 1 ? 'cita reservada' : 'citas reservadas'}. `
+      + `${cuales} sesión salvo que compre otro bono.`
+    : '');
+}
+
+['reservar-fecha', 'reservar-hora', 'reservar-repetir', 'reservar-semanas'].forEach((id) =>
+  $(id).addEventListener('input', actualizarResumenReserva));
+$('reservar-repetir').addEventListener('change', actualizarResumenReserva);
+
+$('form-reservar').addEventListener('submit', async (evento) => {
+  evento.preventDefault();
+  const fecha = $('reservar-fecha').value, hora = $('reservar-hora').value;
+  const error = $('reservar-error');
+  if (!fecha || !hora) return mostrarError(error, 'Elige el día y la hora.');
+  if (fecha < hoy() || (fecha === hoy() && hora < horaDe(new Date().toISOString()))) {
+    return mostrarError(error, 'No se pueden reservar citas en el pasado.');
+  }
+  const boton = $('reservar-confirmar');
+  if (boton.disabled) return;
+  boton.disabled = true; boton.textContent = 'Reservando…';
+  mostrarError(error, '');
+  try {
+    const { creadas } = await llamarScript('reservar', {
+      cliente_id: estado.clienteActual.id, fecha, hora, duracion: duracionElegida, repeticiones: repeticionesElegidas(),
+    });
+    $('dialogo-reservar').close();
+    avisar(creadas.length === 1 ? `Cita reservada: ${fechaHora(creadas[0].inicio)}.` : `${creadas.length} citas reservadas.`);
+    cargarProximasCitas(estado.clienteActual.id);
+  } catch (fallo) {
+    mostrarError(error, mensajeDeError(fallo));
+  } finally {
+    boton.disabled = false; boton.textContent = 'Reservar';
+  }
+});
+
+// ---- Cancelar ----
+let citaCancelando = null;
+
+function abrirDialogoCancelarCita(cita) {
+  citaCancelando = cita;
+  $('cancelar-cita-texto').replaceChildren('Se borrará del calendario la cita del ', h('b', null, fechaHora(cita.inicio)), '.');
+  const tarde = horasHasta(cita.inicio) < HORAS_CANCELACION_TARDIA;
+  mostrarError($('cancelar-cita-aviso'), tarde
+    ? `Faltan menos de ${HORAS_CANCELACION_TARDIA} horas: se descontará 1 sesión como cancelación tardía.`
+    : '');
+  $('cancelar-cita-aviso').classList.toggle('aviso-fuerte', tarde);
+  mostrarError($('cancelar-cita-error'), '');
+  $('dialogo-cancelar-cita').showModal();
+}
+
+$('form-cancelar-cita').addEventListener('submit', async (evento) => {
+  evento.preventDefault();
+  const boton = $('cancelar-cita-confirmar');
+  if (boton.disabled) return;
+  boton.disabled = true;
+  try {
+    await llamarScript('cancelar', { cita_id: citaCancelando.id });
+    $('dialogo-cancelar-cita').close();
+    avisar('Cita cancelada.');
+    cargarProximasCitas(estado.clienteActual.id);
+  } catch (fallo) {
+    mostrarError($('cancelar-cita-error'), mensajeDeError(fallo));
+  } finally {
+    boton.disabled = false;
+  }
+});
 
 // =====================================================================
 // Incidencias de Calendar

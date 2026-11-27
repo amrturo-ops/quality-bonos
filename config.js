@@ -4,4 +4,6 @@
 window.QUALITY_CONFIG = {
   SUPABASE_URL: 'https://bpkjlooxjybskpytbtxn.supabase.co',
   SUPABASE_KEY: 'sb_publishable_ZV9xuevpynvu_wRGX_UKGA_k7ynSIHw',
+  // Dirección de la «Aplicación web» del script de Google (reservas). Vacía = reservas desactivadas.
+  SCRIPT_URL: '',
 };

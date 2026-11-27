@@ -34,10 +34,22 @@ Se hace **una sola vez**, desde un **ordenador**, con la cuenta de Google **due�
 6. Arriba, elige la función **`probarConexion`** → **Ejecutar**. Google pedirá permisos y avisará de que la app «no está verificada»: es normal en un script propio → *Configuración avanzada* → *Ir a Quality+ Calendar* → *Permitir*.
    Abajo debe salir: `✔ Calendario accesible` y `✔ Sesión iniciada en la app`.
 7. Elige **`instalarRevisionAutomatica`** → **Ejecutar**. Desde ese momento revisa el calendario cada 10 minutos.
+8. **Activar las reservas desde la app:**
+   - Arriba a la derecha: **Implementar → Nueva implementación**.
+   - En el engranaje de «Seleccionar tipo», elige **Aplicación web**.
+   - Descripción: `Reservas`. **Ejecutar como: Yo**. **Quién tiene acceso: Cualquier usuario**.
+   - **Implementar** → copia la **URL de la aplicación web** (termina en `/exec`) y pásasela a quien mantiene la app, que la pondrá en `config.js` (`SCRIPT_URL`).
+
+   «Cualquier usuario» es necesario porque la app no inicia sesión en Google. No es una puerta abierta: en cada petición el script comprueba con Supabase que quien reserva es un entrenador activo con la sesión iniciada en la app; si no, no hace nada.
+
+### Si algún día se cambia el código del script
+
+Pega el código nuevo, guarda y luego **Implementar → Gestionar implementaciones → ✏️ → Versión: Nueva versión → Implementar**. La URL no cambia. (La revisión automática usa siempre el código guardado; las reservas, la última versión implementada.)
 
 ## Normas para los entrenadores
 
-- Título de cada cita: **`IND - C12 Nombre Apellidos`** (el código está en la ficha del cliente; el botón «Copiar título» lo copia entero).
+- Lo más cómodo es **reservar y cancelar desde la ficha del cliente en la app**: crea la cita en el calendario compartido con el título correcto.
+- Si se crea a mano en Google Calendar, el título debe ser **`IND - C12 Nombre Apellidos`** (el código está en la ficha; el botón «Copiar título» lo copia entero).
 - La sesión se descuenta sola **al terminar la cita**.
 - **Cancelar** = **borrar la cita**. Con 24 h o más de antelación no descuenta; con menos, descuenta como «cancelación tardía».
 - Si se descuenta algo por error (por ejemplo, una cita borrada por equivocación), se **anula** en la app con su motivo.

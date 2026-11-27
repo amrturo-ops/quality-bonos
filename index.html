@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icono-192.png">
   <link rel="apple-touch-icon" href="icono-180.png">
-  <link rel="stylesheet" href="estilos.css?v=5">
+  <link rel="stylesheet" href="estilos.css?v=6">
 </head>
 <body>
   <!-- Comprobando sesión -->
@@ -135,6 +135,51 @@
     </form>
   </dialog>
 
+  <!-- Reservar cita -->
+  <dialog id="dialogo-reservar">
+    <form id="form-reservar" novalidate>
+      <h2>Reservar cita</h2>
+      <p class="suave pequeño" id="reservar-cliente"></p>
+      <div class="fila">
+        <label class="crece">Día
+          <input type="date" id="reservar-fecha" required>
+        </label>
+        <label class="crece">Hora
+          <input type="time" id="reservar-hora" step="300" required>
+        </label>
+      </div>
+      <p class="etiqueta">Duración</p>
+      <div class="chips" id="reservar-duraciones"></div>
+      <label class="casilla">
+        <input type="checkbox" id="reservar-repetir"> Repetir cada semana
+      </label>
+      <label id="reservar-semanas-fila" hidden>Número de semanas (incluida esta)
+        <select id="reservar-semanas"></select>
+      </label>
+      <p id="reservar-resumen" class="suave pequeño"></p>
+      <p id="reservar-aviso" class="advertencia" hidden></p>
+      <p id="reservar-error" class="error" role="alert" hidden></p>
+      <div class="fila">
+        <button type="button" class="boton secundario" data-cerrar>Cancelar</button>
+        <button type="submit" id="reservar-confirmar" class="boton">Reservar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Cancelar cita -->
+  <dialog id="dialogo-cancelar-cita">
+    <form id="form-cancelar-cita" novalidate>
+      <h2>¿Cancelar la cita?</h2>
+      <p id="cancelar-cita-texto"></p>
+      <p id="cancelar-cita-aviso" class="advertencia" hidden></p>
+      <p id="cancelar-cita-error" class="error" role="alert" hidden></p>
+      <div class="fila">
+        <button type="button" class="boton secundario" data-cerrar>Volver</button>
+        <button type="submit" id="cancelar-cita-confirmar" class="boton peligro">Sí, cancelar</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Resolver incidencia -->
   <dialog id="dialogo-resolver">
     <form id="form-resolver" novalidate>
@@ -173,7 +218,7 @@
   <div id="aviso" class="aviso" role="status" hidden></div>
 
   <script src="vendor/supabase-2.49.4.js"></script>
-  <script src="config.js"></script>
-  <script src="app.js?v=5"></script>
+  <script src="config.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>
