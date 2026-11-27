@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Quality+ Bonos</title>
+  <meta name="theme-color" content="#0f766e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Quality+ Bonos">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icono-192.png">
+  <link rel="apple-touch-icon" href="icono-180.png">
+  <link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+  <!-- Comprobando sesión -->
+  <section id="pantalla-carga" class="pantalla centrada">
+    <div class="marca">Q+</div>
+    <p class="suave">Cargando…</p>
+  </section>
+
+  <!-- Inicio de sesión -->
+  <section id="pantalla-login" class="pantalla centrada" hidden>
+    <div class="tarjeta">
+      <div class="marca">Q+</div>
+      <h1>Quality+ Training</h1>
+      <p class="suave">Control de bonos</p>
+      <form id="form-login" novalidate>
+        <label>Correo
+          <input type="email" id="login-email" autocomplete="username" inputmode="email" required>
+        </label>
+        <label>Contraseña
+          <input type="password" id="login-pass" autocomplete="current-password" required>
+        </label>
+        <p id="login-error" class="error" role="alert" hidden></p>
+        <button type="submit" id="login-boton" class="boton">Entrar</button>
+      </form>
+      <p class="nota">¿Has olvidado la contraseña? Pide a quien gestiona la app que te la restablezca.</p>
+    </div>
+  </section>
+
+  <!-- App (tras iniciar sesión) -->
+  <section id="pantalla-app" class="pantalla" hidden>
+    <header class="barra">
+      <b>Quality+ Bonos</b>
+      <button id="boton-menu" class="boton-icono" aria-label="Menú">☰</button>
+    </header>
+    <nav id="menu" class="menu" hidden>
+      <p class="suave">Has entrado como <b id="nombre-entrenador"></b></p>
+      <button id="boton-cambiar-pass" class="boton secundario">Cambiar contraseña</button>
+      <button id="boton-salir" class="boton secundario">Cerrar sesión</button>
+    </nav>
+    <main class="contenido">
+      <div class="tarjeta">
+        <h2>Hola, <span id="saludo-nombre"></span> 👋</h2>
+        <p>Has iniciado sesión correctamente.</p>
+        <p class="suave">Las pantallas de clientes y bonos llegan en los próximos pasos.</p>
+      </div>
+    </main>
+  </section>
+
+  <!-- Cambiar contraseña -->
+  <dialog id="dialogo-pass">
+    <form id="form-pass" novalidate>
+      <h2>Cambiar contraseña</h2>
+      <label>Nueva contraseña
+        <input type="password" id="pass-nueva" autocomplete="new-password" minlength="8" required>
+      </label>
+      <label>Repítela
+        <input type="password" id="pass-repetida" autocomplete="new-password" minlength="8" required>
+      </label>
+      <p class="suave pequeño">Mínimo 8 caracteres.</p>
+      <p id="pass-error" class="error" role="alert" hidden></p>
+      <div class="fila">
+        <button type="button" id="pass-cancelar" class="boton secundario">Cancelar</button>
+        <button type="submit" id="pass-guardar" class="boton">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="aviso" class="aviso" role="status" hidden></div>
+
+  <script src="vendor/supabase-2.49.4.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
