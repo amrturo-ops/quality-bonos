@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icono-192.png">
   <link rel="apple-touch-icon" href="icono-180.png">
-  <link rel="stylesheet" href="estilos.css">
+  <link rel="stylesheet" href="estilos.css?v=3">
 </head>
 <body>
   <!-- Comprobando sesión -->
@@ -44,7 +44,8 @@
   <!-- App (tras iniciar sesión) -->
   <section id="pantalla-app" class="pantalla" hidden>
     <header class="barra">
-      <b>Quality+ Bonos</b>
+      <button id="boton-atras" class="boton-icono" aria-label="Volver" hidden>←</button>
+      <b id="titulo-barra">Clientes</b>
       <button id="boton-menu" class="boton-icono" aria-label="Menú">☰</button>
     </header>
     <nav id="menu" class="menu" hidden>
@@ -52,14 +53,54 @@
       <button id="boton-cambiar-pass" class="boton secundario">Cambiar contraseña</button>
       <button id="boton-salir" class="boton secundario">Cerrar sesión</button>
     </nav>
-    <main class="contenido">
-      <div class="tarjeta">
-        <h2>Hola, <span id="saludo-nombre"></span> 👋</h2>
-        <p>Has iniciado sesión correctamente.</p>
-        <p class="suave">Las pantallas de clientes y bonos llegan en los próximos pasos.</p>
-      </div>
-    </main>
+    <main id="contenido" class="contenido"></main>
   </section>
+
+  <!-- Alta / edición de cliente -->
+  <dialog id="dialogo-cliente">
+    <form id="form-cliente" novalidate>
+      <h2 id="cliente-titulo">Nuevo cliente</h2>
+      <label>Nombre
+        <input type="text" id="cliente-nombre" autocomplete="off" autocapitalize="words" maxlength="60" required>
+      </label>
+      <label>Apellidos
+        <input type="text" id="cliente-apellidos" autocomplete="off" autocapitalize="words" maxlength="80" required>
+      </label>
+      <label id="cliente-activo-fila" class="casilla" hidden>
+        <input type="checkbox" id="cliente-activo"> Cliente activo
+      </label>
+      <p id="cliente-aviso" class="advertencia" role="alert" hidden></p>
+      <p id="cliente-error" class="error" role="alert" hidden></p>
+      <div class="fila">
+        <button type="button" class="boton secundario" data-cerrar>Cancelar</button>
+        <button type="submit" id="cliente-guardar" class="boton">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Nuevo bono -->
+  <dialog id="dialogo-bono">
+    <form id="form-bono" novalidate>
+      <h2>Nuevo bono</h2>
+      <p class="suave pequeño" id="bono-cliente"></p>
+      <div class="chips" id="bono-rapidos"></div>
+      <label>Número de sesiones
+        <input type="number" id="bono-sesiones" inputmode="numeric" min="1" max="200" step="1" required>
+      </label>
+      <label>Fecha de compra
+        <input type="date" id="bono-compra" required>
+      </label>
+      <label>Caduca el
+        <input type="date" id="bono-caducidad">
+      </label>
+      <p class="suave pequeño">Se calcula sola: 45 días desde la compra. Puedes cambiarla si hace falta.</p>
+      <p id="bono-error" class="error" role="alert" hidden></p>
+      <div class="fila">
+        <button type="button" class="boton secundario" data-cerrar>Cancelar</button>
+        <button type="submit" id="bono-guardar" class="boton">Guardar bono</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- Cambiar contraseña -->
   <dialog id="dialogo-pass">
@@ -74,7 +115,7 @@
       <p class="suave pequeño">Mínimo 8 caracteres.</p>
       <p id="pass-error" class="error" role="alert" hidden></p>
       <div class="fila">
-        <button type="button" id="pass-cancelar" class="boton secundario">Cancelar</button>
+        <button type="button" class="boton secundario" data-cerrar>Cancelar</button>
         <button type="submit" id="pass-guardar" class="boton">Guardar</button>
       </div>
     </form>
@@ -84,6 +125,6 @@
 
   <script src="vendor/supabase-2.49.4.js"></script>
   <script src="config.js"></script>
-  <script src="app.js"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

@@ -80,3 +80,73 @@ dialog form { margin-top: 0; }
   max-width: 400px; margin: 0 auto; background: var(--texto); color: var(--fondo);
   padding: 12px 16px; border-radius: 10px; text-align: center; z-index: 20;
 }
+
+/* ---------- Paso 3: clientes y bonos ---------- */
+:root { --naranja: #b45309; --rojo: #b91c1c; --gris: #a8a29e; --principal-claro: #ccfbf1; --aviso-fondo: #fffbeb; }
+@media (prefers-color-scheme: dark) {
+  :root { --naranja: #fbbf24; --rojo: #fca5a5; --gris: #78716c; --principal-claro: #134e4a; --aviso-fondo: #422006; }
+}
+.barra b { flex: 1; text-align: left; margin-left: 4px; }
+.contenido { align-items: stretch; max-width: 640px; margin: 0 auto; gap: 12px; }
+.cargando { text-align: center; padding: 32px 0; }
+.cabecera-lista { display: flex; flex-direction: column; gap: 10px; }
+.buscador {
+  font: inherit; font-size: 17px; width: 100%; padding: 12px 16px; border-radius: 24px;
+  border: 1px solid var(--borde); background: var(--tarjeta); color: var(--texto);
+}
+.lista { display: flex; flex-direction: column; background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 14px; overflow: hidden; }
+.fila-cliente {
+  font: inherit; color: inherit; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--borde);
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 64px; cursor: pointer; width: 100%;
+}
+.fila-cliente:last-child { border-bottom: 0; }
+.fila-cliente:active { background: var(--fondo); }
+.avatar {
+  flex: none; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 14px; background: var(--principal-claro); color: var(--principal);
+}
+.avatar.naranja { background: #fef3c7; color: #b45309; }
+.avatar.rojo { background: #fee2e2; color: #b91c1c; }
+.avatar.gris { background: var(--fondo); color: var(--gris); }
+.fila-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.fila-texto b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fila-texto small { color: var(--suave); }
+.numero { font-size: 1.35rem; font-weight: 800; color: var(--principal); text-align: right; line-height: 1.1; }
+.numero small { display: block; font-size: .65rem; font-weight: 400; color: var(--suave); }
+.numero.naranja { color: var(--naranja); } .numero.rojo { color: var(--rojo); } .numero.gris { color: var(--gris); }
+.grupo { font-size: .75rem; font-weight: 700; letter-spacing: .05em; color: var(--principal); margin: 8px 4px 0; padding: 8px 14px 4px; }
+.lista .grupo { margin: 0; border-bottom: 1px solid var(--borde); }
+.vacio { color: var(--suave); text-align: center; padding: 24px 16px; }
+.lista .vacio { padding: 28px 16px; }
+.contenido > .tarjeta { max-width: none; }
+.ficha { display: flex; flex-direction: column; gap: 14px; }
+.ficha-cabecera { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.ficha-cabecera h2 { margin: 0; font-size: 1.3rem; }
+.boton.pequeño { min-height: 40px; padding: 8px 14px; font-size: .9rem; }
+.kpis { display: flex; gap: 10px; }
+.kpi { flex: 1; background: var(--principal-claro); border-radius: 12px; padding: 12px 8px; text-align: center; }
+.kpi b { display: block; font-size: 1.8rem; color: var(--principal); line-height: 1.1; }
+.kpi span { font-size: .8rem; color: var(--suave); }
+.lista-bonos { display: flex; flex-direction: column; gap: 10px; }
+.tarjeta-bono { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 14px; padding: 14px; }
+.tarjeta-bono p { margin: 4px 0 0; }
+.tarjeta-bono.agotado, .tarjeta-bono.caducado { opacity: .75; }
+.bono-arriba { display: flex; justify-content: space-between; align-items: center; }
+.pastilla { font-size: .75rem; font-weight: 700; padding: 3px 10px; border-radius: 12px; background: var(--fondo); color: var(--suave); }
+.pastilla.activo { background: var(--principal-claro); color: var(--principal); }
+.pastilla.caducado { background: #fee2e2; color: #b91c1c; }
+.barra-progreso { height: 8px; background: var(--fondo); border-radius: 4px; overflow: hidden; margin: 10px 0 6px; }
+.barra-progreso div { height: 100%; background: var(--principal); }
+.agotado .barra-progreso div, .caducado .barra-progreso div { background: var(--gris); }
+.texto-naranja { color: var(--naranja); font-weight: 600; }
+.advertencia { background: var(--aviso-fondo); color: var(--naranja); padding: 10px 12px; border-radius: 8px; margin: 0; font-size: .95rem; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip {
+  font: inherit; font-weight: 700; flex: 1; min-height: 48px; padding: 8px 10px; border-radius: 10px; cursor: pointer;
+  background: var(--fondo); color: var(--texto); border: 2px solid var(--borde);
+}
+.chip.elegido { border-color: var(--principal); background: var(--principal-claro); color: var(--principal); }
+.casilla { flex-direction: row; align-items: center; gap: 10px; font-weight: 600; }
+.casilla input { width: 22px; height: 22px; }
+dialog { max-height: calc(100dvh - 32px); overflow-y: auto; }
+@media (min-width: 560px) { .cabecera-lista { flex-direction: row; } .cabecera-lista .boton { flex: none; } }
