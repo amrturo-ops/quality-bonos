@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icono-192.png">
   <link rel="apple-touch-icon" href="icono-180.png">
-  <link rel="stylesheet" href="estilos.css?v=3">
+  <link rel="stylesheet" href="estilos.css?v=4">
 </head>
 <body>
   <!-- Comprobando sesión -->
@@ -102,6 +102,38 @@
     </form>
   </dialog>
 
+  <!-- Confirmar registro de sesión -->
+  <dialog id="dialogo-registrar">
+    <form id="form-registrar" novalidate>
+      <h2>¿Registrar sesión?</h2>
+      <p id="registrar-texto"></p>
+      <p id="registrar-aviso" class="advertencia" hidden></p>
+      <p id="registrar-error" class="error" role="alert" hidden></p>
+      <div class="fila">
+        <button type="button" class="boton secundario" data-cerrar>Cancelar</button>
+        <button type="submit" id="registrar-confirmar" class="boton">Sí, registrar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Anular sesión -->
+  <dialog id="dialogo-anular">
+    <form id="form-anular" novalidate>
+      <h2>Anular sesión</h2>
+      <p id="anular-texto" class="suave"></p>
+      <p class="pequeño">La sesión no se borra: queda tachada en el historial y vuelve al bono.</p>
+      <div class="chips" id="anular-motivos"></div>
+      <label>Motivo
+        <input type="text" id="anular-motivo" maxlength="200" autocomplete="off" required>
+      </label>
+      <p id="anular-error" class="error" role="alert" hidden></p>
+      <div class="fila">
+        <button type="button" class="boton secundario" data-cerrar>Cancelar</button>
+        <button type="submit" id="anular-confirmar" class="boton peligro">Anular sesión</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Cambiar contraseña -->
   <dialog id="dialogo-pass">
     <form id="form-pass" novalidate>
@@ -125,6 +157,6 @@
 
   <script src="vendor/supabase-2.49.4.js"></script>
   <script src="config.js"></script>
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

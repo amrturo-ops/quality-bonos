@@ -150,3 +150,15 @@ dialog form { margin-top: 0; }
 .casilla input { width: 22px; height: 22px; }
 dialog { max-height: calc(100dvh - 32px); overflow-y: auto; }
 @media (min-width: 560px) { .cabecera-lista { flex-direction: row; } .cabecera-lista .boton { flex: none; } }
+
+/* ---------- Paso 4: registrar y anular ---------- */
+.boton.grande { min-height: 60px; font-size: 1.15rem; }
+.boton.peligro { background: #b91c1c; }
+.boton.peligro:active { background: #991b1b; }
+.kpi-rojo { background: #fee2e2; } .kpi-rojo b { color: #b91c1c; }
+.fila-uso { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--borde); }
+.fila-uso:last-child { border-bottom: 0; }
+.fila-uso .fila-texto b, .fila-uso .fila-texto s { white-space: normal; font-weight: 600; }
+.fila-uso.anulada .fila-texto { color: var(--suave); }
+.fila-uso .motivo { font-style: italic; margin-top: 2px; }
+.chip-texto { flex: 1 1 auto; font-weight: 600; font-size: .85rem; min-height: 40px; }

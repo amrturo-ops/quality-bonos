@@ -1,5 +1,5 @@
 // Quality+ Training · Control de bonos
-// Paso 2: inicio de sesión · Paso 3: clientes y bonos
+// Paso 2: inicio de sesión · Paso 3: clientes y bonos · Paso 4: registrar y anular sesiones
 'use strict';
 
 // ---------- Ajustes del gimnasio ----------
@@ -11,7 +11,7 @@ const { SUPABASE_URL, SUPABASE_KEY } = window.QUALITY_CONFIG;
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const $ = (id) => document.getElementById(id);
-const estado = { clientes: [], clienteActual: null };
+const estado = { clientes: [], clienteActual: null, entrenadores: new Map() };
 
 // =====================================================================
 // Utilidades
@@ -121,6 +121,8 @@ async function comprobarSesion() {
       return mostrarError($('login-error'), 'Esta cuenta no tiene acceso a la app. Avisa a quien la gestiona.');
     }
     $('nombre-entrenador').textContent = nombre;
+    const equipo = await db.from('entrenadores').select('id, nombre');
+    if (!equipo.error) estado.entrenadores = new Map(equipo.data.map((e) => [e.id, e.nombre]));
     mostrarPantalla('pantalla-app');
     pintar();
   } catch (error) {
@@ -304,10 +306,21 @@ async function pintarFichaCliente(id) {
       h('p', null, 'Este cliente no existe.'),
       h('button', { class: 'boton secundario', onclick: () => { location.hash = '#/'; } }, 'Volver a la lista')));
   }
-  estado.clienteActual = c;
+
+  // Historial de sesiones de todos sus bonos (las 100 más recientes).
+  const idsBonos = bonos.data.map((b) => b.bono_id);
+  let usos = [];
+  if (idsBonos.length) {
+    const r = await db.from('usos')
+      .select('id, bono_id, usado_en, registrado_por, anulado, anulado_en, anulado_por, motivo_anulacion')
+      .in('bono_id', idsBonos).order('usado_en', { ascending: false }).limit(100);
+    if (r.error) throw r.error;
+    usos = r.data;
+  }
 
   const activos = bonos.data.filter((b) => b.estado === 'Activo');
   const restantes = activos.reduce((s, b) => s + b.sesiones_restantes, 0);
+  estado.clienteActual = { ...c, restantes, bonos: bonos.data, usos };
 
   $('contenido').replaceChildren(
     h('div', { class: 'tarjeta ficha' },
@@ -317,18 +330,132 @@ async function pintarFichaCliente(id) {
           h('p', { class: 'suave' }, c.activo ? 'Cliente activo' : 'Dado de baja')),
         h('button', { class: 'boton secundario pequeño', onclick: () => abrirDialogoCliente(c) }, 'Editar')),
       h('div', { class: 'kpis' },
-        h('div', { class: 'kpi' }, h('b', { id: 'ficha-restantes' }, String(restantes)), h('span', null, 'sesiones restantes')),
+        h('div', { class: `kpi${restantes === 1 ? ' kpi-rojo' : ''}` }, h('b', { id: 'ficha-restantes' }, String(restantes)), h('span', null, restantes === 1 ? 'sesión restante' : 'sesiones restantes')),
         h('div', { class: 'kpi' }, h('b', null, String(activos.length)), h('span', null, activos.length === 1 ? 'bono activo' : 'bonos activos'))),
+      avisoFicha(c, restantes),
+      c.activo && restantes > 0
+        ? h('button', { class: 'boton grande', id: 'boton-registrar', onclick: abrirDialogoRegistrar }, '✓ Registrar sesión')
+        : null,
       c.activo
-        ? h('button', { class: 'boton', id: 'boton-nuevo-bono', onclick: () => abrirDialogoBono(c) }, '+ Nuevo bono')
-        : h('p', { class: 'advertencia' }, 'Para añadir bonos, vuelve a marcarlo como activo en «Editar».'),
-      h('p', { class: 'suave pequeño' }, 'El botón «Registrar sesión» llega en el siguiente paso.')),
+        ? h('button', { class: `boton${restantes > 0 ? ' secundario' : ''}`, id: 'boton-nuevo-bono', onclick: () => abrirDialogoBono(c) }, '+ Nuevo bono')
+        : null),
     h('p', { class: 'grupo' }, 'BONOS'),
     bonos.data.length
       ? h('div', { class: 'lista-bonos' }, bonos.data.map(tarjetaBono))
       : h('div', { class: 'vacio' }, 'Este cliente todavía no tiene bonos.'),
+    h('p', { class: 'grupo' }, 'HISTORIAL DE SESIONES'),
+    usos.length
+      ? h('div', { class: 'lista', id: 'historial' }, usos.map((u) => filaUso(u, bonos.data)))
+      : h('div', { class: 'vacio' }, 'Todavía no hay sesiones registradas.'),
   );
 }
+
+function avisoFicha(c, restantes) {
+  if (!c.activo) return h('p', { class: 'advertencia' }, 'Cliente dado de baja. Para registrar sesiones o añadir bonos, vuelve a marcarlo como activo en «Editar».');
+  if (restantes === 0) return h('p', { class: 'advertencia', id: 'aviso-sin-sesiones' }, 'No tiene sesiones disponibles. Añade un bono nuevo para poder registrar sesiones.');
+  if (restantes === 1) return h('p', { class: 'advertencia', id: 'aviso-ultima' }, '⚠ Le queda 1 sesión. Buen momento para ofrecerle la renovación.');
+  return null;
+}
+
+function nombreEntrenador(id) { return estado.entrenadores.get(id) || 'otro entrenador'; }
+
+function fechaHora(iso) {
+  return new Intl.DateTimeFormat('es-ES', { timeZone: ZONA, weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    .format(new Date(iso));
+}
+function diaDe(iso) { return new Intl.DateTimeFormat('en-CA', { timeZone: ZONA }).format(new Date(iso)); }
+function horaDe(iso) { return new Intl.DateTimeFormat('es-ES', { timeZone: ZONA, hour: '2-digit', minute: '2-digit' }).format(new Date(iso)); }
+
+function filaUso(u, bonos) {
+  const bono = bonos.find((b) => b.bono_id === u.bono_id);
+  const detalle = `${bono ? bono.tipo : 'Bono'} · ${nombreEntrenador(u.registrado_por)}`;
+  if (u.anulado) {
+    return h('div', { class: 'fila-uso anulada', 'data-uso': u.id },
+      h('div', { class: 'fila-texto' },
+        h('s', null, fechaHora(u.usado_en)),
+        h('small', null, detalle),
+        h('small', { class: 'motivo' }, `Anulada por ${nombreEntrenador(u.anulado_por)} el ${fechaHora(u.anulado_en)}: «${u.motivo_anulacion}»`)),
+      h('span', { class: 'pastilla' }, 'Anulada'));
+  }
+  return h('div', { class: 'fila-uso', 'data-uso': u.id },
+    h('div', { class: 'fila-texto' }, h('b', null, fechaHora(u.usado_en)), h('small', null, detalle)),
+    h('button', { class: 'boton secundario pequeño', onclick: () => abrirDialogoAnular(u) }, 'Anular'));
+}
+
+// =====================================================================
+// Registrar y anular sesiones
+// =====================================================================
+
+function abrirDialogoRegistrar() {
+  const c = estado.clienteActual;
+  // El bono del que se descontará: el activo más antiguo (la base de datos aplica la misma regla).
+  const bono = c.bonos.filter((b) => b.estado === 'Activo')
+    .sort((a, b) => (a.fecha_compra < b.fecha_compra ? -1 : a.fecha_compra > b.fecha_compra ? 1 : a.bono_id - b.bono_id))[0];
+  $('registrar-texto').replaceChildren(
+    'Se descontará 1 sesión a ', h('b', null, nombreCompleto(c)),
+    ` del bono de ${bono.tipo} (comprado el ${fechaCorta(bono.fecha_compra)}). Le quedarán `,
+    h('b', null, String(c.restantes - 1)), '.');
+  const deHoy = c.usos.filter((u) => !u.anulado && diaDe(u.usado_en) === hoy());
+  mostrarError($('registrar-aviso'), deHoy.length
+    ? `Atención: hoy ya tiene ${deHoy.length === 1 ? 'una sesión registrada' : `${deHoy.length} sesiones registradas`} (a las ${deHoy.map((u) => horaDe(u.usado_en)).join(', ')}). Comprueba que no sea un duplicado.`
+    : '');
+  mostrarError($('registrar-error'), '');
+  $('dialogo-registrar').showModal();
+}
+
+$('form-registrar').addEventListener('submit', async (evento) => {
+  evento.preventDefault();
+  const boton = $('registrar-confirmar');
+  if (boton.disabled) return; // evita dobles toques
+  boton.disabled = true; boton.textContent = 'Registrando…';
+  try {
+    const { error } = await db.rpc('registrar_sesion', { p_cliente_id: estado.clienteActual.id });
+    if (error) throw error;
+    $('dialogo-registrar').close();
+    const quedan = estado.clienteActual.restantes - 1;
+    avisar(quedan === 0 ? 'Sesión registrada. Ya no le quedan sesiones.'
+      : quedan === 1 ? 'Sesión registrada. ⚠ Le queda 1 sesión.' : `Sesión registrada. Le quedan ${quedan}.`);
+    await pintar();
+  } catch (error) {
+    mostrarError($('registrar-error'), mensajeDeError(error));
+  } finally {
+    boton.disabled = false; boton.textContent = 'Sí, registrar';
+  }
+});
+
+let usoAnulando = null;
+$('anular-motivo').addEventListener('input', () => mostrarError($('anular-error'), ''));
+const MOTIVOS_RAPIDOS = ['Registrada por error', 'Cliente equivocado', 'Registrada dos veces'];
+
+function abrirDialogoAnular(uso) {
+  usoAnulando = uso;
+  $('form-anular').reset();
+  $('anular-texto').textContent = `Sesión del ${fechaHora(uso.usado_en)}, registrada por ${nombreEntrenador(uso.registrado_por)}.`;
+  $('anular-motivos').replaceChildren(...MOTIVOS_RAPIDOS.map((m) =>
+    h('button', { type: 'button', class: 'chip chip-texto', onclick: () => { $('anular-motivo').value = m; mostrarError($('anular-error'), ''); } }, m)));
+  mostrarError($('anular-error'), '');
+  $('dialogo-anular').showModal();
+}
+
+$('form-anular').addEventListener('submit', async (evento) => {
+  evento.preventDefault();
+  const motivo = $('anular-motivo').value.trim();
+  if (!motivo) return mostrarError($('anular-error'), 'Escribe o elige el motivo de la anulación.');
+  const boton = $('anular-confirmar');
+  if (boton.disabled) return;
+  boton.disabled = true;
+  try {
+    const { error } = await db.rpc('anular_sesion', { p_uso_id: usoAnulando.id, p_motivo: motivo });
+    if (error) throw error;
+    $('dialogo-anular').close();
+    avisar('Sesión anulada. Se ha devuelto al bono.');
+    await pintar();
+  } catch (error) {
+    mostrarError($('anular-error'), mensajeDeError(error));
+  } finally {
+    boton.disabled = false;
+  }
+});
 
 function tarjetaBono(b) {
   const porcentaje = Math.min(100, Math.round((b.sesiones_usadas / b.sesiones_totales) * 100));
