@@ -1,5 +1,5 @@
 // Quality+ Training · Control de bonos
-// Paso 2: inicio de sesión · Paso 3: clientes y bonos · Paso 4: registrar y anular sesiones · Paso 5: Google Calendar · Paso 6: reservas
+// Paso 2: inicio de sesión · Paso 3: clientes y bonos · Paso 4: registrar y anular sesiones · Paso 5: Google Calendar · Paso 6: reservas · Paso 7: copia en Excel
 'use strict';
 
 // ---------- Ajustes del gimnasio ----------
@@ -591,6 +591,115 @@ $('form-cancelar-cita').addEventListener('submit', async (evento) => {
     boton.disabled = false;
   }
 });
+
+// =====================================================================
+// Copia de seguridad: exportar todo a Excel
+// =====================================================================
+
+/** Lee todas las filas de una tabla, de 1000 en 1000 (límite de Supabase por petición). */
+async function leerTodo(tabla, columnas, orden) {
+  const filas = [];
+  for (let desde = 0; ; desde += 1000) {
+    const { data, error } = await db.from(tabla).select(columnas).order(orden).range(desde, desde + 999);
+    if (error) throw error;
+    filas.push(...data);
+    if (data.length < 1000) return filas;
+  }
+}
+
+/** Carga la librería de Excel solo cuando hace falta (es grande). */
+function cargarLibreriaExcel() {
+  if (window.XLSX) return Promise.resolve();
+  return new Promise((resolver, rechazar) => {
+    const script = document.createElement('script');
+    script.src = 'vendor/xlsx-0.18.5.min.js';
+    script.onload = resolver;
+    script.onerror = () => rechazar(new Error('failed to fetch'));
+    document.head.append(script);
+  });
+}
+
+const fechaLocal = (iso) => (iso ? new Date(iso) : null);                  // fecha y hora (se ve en hora de España)
+const soloFecha = (f) => (f ? new Date(`${f}T00:00:00`) : null);          // AAAA-MM-DD → fecha de Excel
+const siNo = (v) => (v ? 'Sí' : 'No');
+const ORIGENES = { manual: 'Manual (app)', cita: 'Cita de Calendar', cancelacion_tardia: 'Cancelación tardía (Calendar)' };
+
+async function exportarCopia() {
+  const boton = $('boton-exportar');
+  if (boton.disabled) return;
+  boton.disabled = true; boton.textContent = 'Preparando copia…';
+  try {
+    const [, clientes, bonos, usos, incidencias] = await Promise.all([
+      cargarLibreriaExcel(),
+      leerTodo('clientes', 'id, nombre, apellidos, activo, creado_en', 'id'),
+      leerTodo('resumen_bonos', '*', 'bono_id'),
+      leerTodo('usos', 'id, bono_id, usado_en, registrado_por, origen, anulado, anulado_en, anulado_por, motivo_anulacion', 'id'),
+      leerTodo('incidencias', '*', 'id').catch(() => []),
+    ]);
+    const bonoPorId = new Map(bonos.map((b) => [b.bono_id, b]));
+    const XLSX = window.XLSX;
+    const libro = XLSX.utils.book_new();
+    const hoja = (nombre, filas, anchos, formatoFecha = 'dd/mm/yyyy hh:mm') => {
+      const h = XLSX.utils.json_to_sheet(filas, { cellDates: true, dateNF: formatoFecha });
+      h['!cols'] = anchos.map((w) => ({ wch: w }));
+      XLSX.utils.book_append_sheet(libro, h, nombre);
+    };
+
+    hoja('Clientes', clientes.map((c) => ({
+      'Código': `C${c.id}`, 'Nombre': c.nombre, 'Apellidos': c.apellidos, 'Activo': siNo(c.activo), 'Alta': fechaLocal(c.creado_en),
+    })), [8, 18, 26, 8, 18]);
+
+    hoja('Bonos', bonos.map((b) => ({
+      'Bono': b.bono_id, 'Código cliente': `C${b.cliente_id}`, 'Cliente': `${b.nombre} ${b.apellidos}`, 'Tipo': b.tipo,
+      'Sesiones': b.sesiones_totales, 'Usadas': b.sesiones_usadas, 'Restantes': b.sesiones_restantes,
+      'Compra': soloFecha(b.fecha_compra), 'Caducidad': soloFecha(b.fecha_caducidad), 'Estado': b.estado,
+    })), [7, 14, 28, 14, 9, 8, 10, 12, 12, 10], 'dd/mm/yyyy');
+
+    hoja('Sesiones', usos.map((u) => {
+      const b = bonoPorId.get(u.bono_id);
+      return {
+        'Sesión': u.id, 'Fecha y hora': fechaLocal(u.usado_en), 'Código cliente': b ? `C${b.cliente_id}` : '',
+        'Cliente': b ? `${b.nombre} ${b.apellidos}` : '', 'Bono': u.bono_id, 'Origen': ORIGENES[u.origen] || u.origen,
+        'Registrada por': nombreEntrenador(u.registrado_por), 'Anulada': siNo(u.anulado),
+        'Anulada por': u.anulado ? nombreEntrenador(u.anulado_por) : '', 'Fecha anulación': fechaLocal(u.anulado_en),
+        'Motivo anulación': u.motivo_anulacion || '',
+      };
+    }), [8, 18, 14, 28, 7, 26, 16, 9, 16, 18, 30]);
+
+    hoja('Incidencias', incidencias.map((i) => ({
+      'Detectada': fechaLocal(i.detectada_en), 'Cita': fechaLocal(i.cita_inicio), 'Título': i.titulo, 'Motivo': i.motivo,
+      'Resuelta': siNo(i.resuelta), 'Resuelta por': i.resuelta ? nombreEntrenador(i.resuelta_por) : '', 'Nota': i.nota || '',
+    })), [18, 18, 30, 50, 9, 16, 30]);
+
+    hoja('Info', [
+      { 'Dato': 'Copia de', 'Valor': 'Quality+ Training · Control de bonos' },
+      { 'Dato': 'Fecha de la copia', 'Valor': new Date() },
+      { 'Dato': 'Hecha por', 'Valor': $('nombre-entrenador').textContent },
+      { 'Dato': 'Clientes / bonos / sesiones', 'Valor': `${clientes.length} / ${bonos.length} / ${usos.length}` },
+      { 'Dato': 'Aviso', 'Valor': 'Contiene datos personales de clientes. Guárdala en un sitio privado (no la envíes por WhatsApp ni la dejes en un ordenador compartido).' },
+    ], [28, 90]);
+
+    XLSX.writeFile(libro, `quality-bonos-copia-${hoy()}.xlsx`, { cellDates: true });
+    try { localStorage.setItem('ultimaCopia', new Date().toISOString()); } catch { /* sin almacenamiento: no pasa nada */ }
+    mostrarUltimaCopia();
+    avisar('Copia descargada.');
+  } catch (error) {
+    avisar(mensajeDeError(error));
+  } finally {
+    boton.disabled = false; boton.textContent = 'Exportar copia (Excel)';
+  }
+}
+
+function mostrarUltimaCopia() {
+  let ultima = null;
+  try { ultima = localStorage.getItem('ultimaCopia'); } catch { /* sin almacenamiento */ }
+  if (!ultima) { $('ultima-copia').textContent = 'Aún no se ha hecho ninguna copia desde este dispositivo.'; return; }
+  const dias = Math.floor((Date.now() - new Date(ultima)) / 86400000);
+  $('ultima-copia').textContent = `Última copia desde este dispositivo: ${fechaHora(ultima)}${dias >= 7 ? ` (hace ${dias} días: conviene hacer otra)` : ''}.`;
+}
+
+$('boton-exportar').addEventListener('click', exportarCopia);
+$('boton-menu').addEventListener('click', mostrarUltimaCopia);
 
 // =====================================================================
 // Incidencias de Calendar
